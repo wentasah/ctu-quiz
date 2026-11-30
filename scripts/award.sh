@@ -14,7 +14,7 @@
 
 award() {
   local login
-  login=$(quiz status --students --format jsonl | jq -r '"\(.login)\t\(.name)"' | fzf --tac | cut -f1)
+  login=$(quiz status --students --format jsonl | jq -r '"\(.login)\t\(.name)"' | fzf --tac --prompt='Select student> ' | cut -f1)
   # `--`, so that a login starting with a dash is not taken for an option.
   [ -n "$login" ] && quiz award -- "$login" "$@"
 }
