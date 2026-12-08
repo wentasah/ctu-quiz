@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "ctu-quiz"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anstream",
  "anstyle",
@@ -773,7 +773,7 @@ dependencies = [
 
 [[package]]
 name = "ctu-quiz-common"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "pulldown-cmark",
@@ -2433,7 +2433,7 @@ dependencies = [
 
 [[package]]
 name = "quiz-server"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "anyhow",
  "askama",
@@ -2464,7 +2464,7 @@ dependencies = [
 
 [[package]]
 name = "quiz-testsupport"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "axum",
  "chrono",

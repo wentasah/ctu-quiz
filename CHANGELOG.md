@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.4.2] – 2026-12-08
+
+### Added
+
+- Allow pausing/resuming the --close-after countdown with Space in `quiz ask` ([979a0c6](https://gitlab.fel.cvut.cz/sojkam1/quiz/-/commit/979a0c68359c0fb894b37db157379b06c8e130fe))
+
+### Changed
+
+- award.sh: Show prompt in fzf ([1ed71bc](https://gitlab.fel.cvut.cz/sojkam1/quiz/-/commit/1ed71bc5b12d806d1b53d17cf8a5facb33f33baa))
+- Update vulnerable dependencies ([01d69c8](https://gitlab.fel.cvut.cz/sojkam1/quiz/-/commit/01d69c87017ba5da37299a80daf2eb49c2aff850))
+- Reload the page when the live updates stop reconnecting ([cdbee12](https://gitlab.fel.cvut.cz/sojkam1/quiz/-/commit/cdbee128b7cad3b2e0f15d4edea763bc54161bfa))
+
+### Documentation
+
+- README: Fix link to prebuilt binaries ([659fbc0](https://gitlab.fel.cvut.cz/sojkam1/quiz/-/commit/659fbc04ecf9f3d42e515fdc0f95b89006de205e))
+
 ## [0.4.1] – 2026-11-24
 
 ### Changed
