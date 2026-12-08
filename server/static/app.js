@@ -63,8 +63,17 @@
     window.location.reload();
   });
 
+  // The browser reconnects by itself after a network error, but gives up for
+  // good when a reconnection gets anything other than an event stream: a 502
+  // from the proxy while the server restarts, a missing room or an expired
+  // login. Reloading then shows whatever the server has to say now.
   source.addEventListener("error", function () {
     setOffline(true);
+    if (source.readyState === EventSource.CLOSED) {
+      window.setTimeout(function () {
+        window.location.reload();
+      }, 5000);
+    }
   });
 })();
 
