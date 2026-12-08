@@ -318,6 +318,9 @@ pub struct Question {
     /// first shows it, so that the time the teacher takes to log in there is
     /// not taken from the students.
     pub closes_at: Option<DateTime<Utc>>,
+    /// Milliseconds left of the `--close-after` countdown while the teacher
+    /// has it paused in the presentation view; `closes_at` is `None` then.
+    pub paused_left_ms: Option<i64>,
     pub closed_at: Option<DateTime<Utc>>,
     /// Whether the teacher has revealed which answers are correct; only ever
     /// after the question is closed.
@@ -385,6 +388,7 @@ impl Question {
             manual: self.manual,
             answer_points: self.answer_points.clone(),
             close_after: self.close_after,
+            countdown_paused: self.paused_left_ms.is_some(),
         }
     }
 
@@ -399,6 +403,7 @@ impl Question {
             answer_count: self.responses.len(),
             counts: closed.then(|| self.counts()),
             labels: closed.then(|| self.answers().map(|a| a.label.clone()).collect()),
+            countdown_paused: self.paused_left_ms.is_some(),
         }
     }
 
@@ -428,13 +433,40 @@ impl Question {
     /// Starts the `--close-after` countdown at `now`, unless it is running
     /// already or there is none. Returns when the question is to close.
     pub fn start_countdown(&mut self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        if !self.is_open() || self.closes_at.is_some() {
+        if !self.is_open() || self.closes_at.is_some() || self.paused_left_ms.is_some() {
             return None;
         }
         // Out of range is as good as never.
         let delay = TimeDelta::try_seconds(i64::try_from(self.close_after?).ok()?)?;
         self.closes_at = Some(now.checked_add_signed(delay)?);
         self.closes_at
+    }
+
+    /// Pauses the running `--close-after` countdown at `now`, or resumes the
+    /// paused one, and wakes up the event streams of the question.
+    pub fn toggle_countdown(&mut self, now: DateTime<Utc>) -> Toggled {
+        if !self.is_open() {
+            return Toggled::Nothing;
+        }
+        let toggled = if let Some(left_ms) = self.paused_left_ms {
+            let Some(at) = now.checked_add_signed(TimeDelta::milliseconds(left_ms)) else {
+                return Toggled::Nothing;
+            };
+            self.paused_left_ms = None;
+            self.closes_at = Some(at);
+            Toggled::Resumed(at)
+        } else if let Some(closes_at) = self.closes_at.take() {
+            // The task waiting in `AppState::close_at` finds a different
+            // `closes_at` and leaves the question open.
+            let left_ms = (closes_at - now).num_milliseconds().max(0);
+            self.paused_left_ms = Some(left_ms);
+            Toggled::Paused(left_ms)
+        } else {
+            // Not started yet, or asked without `--close-after`.
+            return Toggled::Nothing;
+        };
+        self.notify();
+        toggled
     }
 
     pub fn results(&self) -> Results {
@@ -464,6 +496,17 @@ impl Question {
         // An error only means nobody is watching.
         let _ = self.updates.send(());
     }
+}
+
+/// What [`Question::toggle_countdown`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toggled {
+    /// Paused with this many milliseconds left.
+    Paused(i64),
+    /// Resumed; the question closes at this time.
+    Resumed(DateTime<Utc>),
+    /// There was no countdown to pause or resume.
+    Nothing,
 }
 
 /// All rooms and all questions, with the indexes needed to find them.
@@ -665,6 +708,7 @@ impl Store {
                 created_at: now,
                 close_after: None,
                 closes_at: None,
+                paused_left_ms: None,
                 closed_at: Some(now),
                 revealed: false,
                 responses: BTreeMap::from([(login.to_owned(), response)]),
@@ -969,6 +1013,7 @@ impl AppState {
             created_at: now,
             close_after,
             closes_at: None,
+            paused_left_ms: None,
             closed_at: None,
             revealed: false,
             responses: BTreeMap::new(),
@@ -1231,6 +1276,7 @@ mod tests {
             created_at: now,
             close_after: None,
             closes_at: None,
+            paused_left_ms: None,
             closed_at: None,
             revealed: false,
             responses: BTreeMap::new(),

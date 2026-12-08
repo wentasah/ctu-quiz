@@ -102,7 +102,8 @@ pub enum Command {
         #[arg(long, conflicts_with = "output")]
         room_dir: bool,
         /// Close the question automatically after this many seconds, counted
-        /// from when the presentation view first shows it.
+        /// from when the presentation view first shows it. Space pauses and
+        /// resumes the countdown.
         #[arg(long, value_name = "SECONDS")]
         close_after: Option<u64>,
         /// Keep the question text off the students' own screens.

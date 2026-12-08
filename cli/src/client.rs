@@ -107,6 +107,15 @@ impl Api {
             .await
     }
 
+    /// Pauses the `--close-after` countdown, or resumes it.
+    pub async fn toggle_countdown(&self, id: &str) -> Result<QuestionInfo> {
+        self.send(
+            self.post(&format!("questions/{id}/toggle-countdown"))
+                .await?,
+        )
+        .await
+    }
+
     pub async fn results(&self, id: &str) -> Result<Results> {
         self.send(self.get(&format!("questions/{id}/results")).await?)
             .await

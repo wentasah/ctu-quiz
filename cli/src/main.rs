@@ -12,6 +12,7 @@ mod cli;
 mod client;
 mod color;
 mod config;
+mod keys;
 #[cfg(feature = "ods")]
 mod ods;
 mod report;
@@ -33,6 +34,7 @@ use clap::{CommandFactory, FromArgMatches};
 use cli::{Cli, Command, Format};
 use client::{Api, Events, Login};
 use color::{BOLD, CYAN, DIM, GREEN, YELLOW};
+use keys::{Key, Keys};
 use quiz_common::{
     Image, Images, ParseError,
     api::{AwardPoints, CreateQuestion, QuestionInfo, StudentView},
@@ -296,7 +298,14 @@ async fn ask(
             );
         }
     }
-    wait_for_close(&api, &question_info.id, &mut stdin, terminal.bell).await?;
+    wait_for_close(
+        &api,
+        &question_info.id,
+        &mut stdin,
+        terminal.bell,
+        close_after.is_some(),
+    )
+    .await?;
 
     let closed = api.close(&question_info.id).await?;
     let results = api.results(&question_info.id).await?;
@@ -833,67 +842,140 @@ const STREAM_SILENCE: Duration = Duration::from_secs(45);
 /// With `bell`, the terminal bell rings whenever everybody in the room has
 /// answered, which they had not before.
 ///
+/// With a `--close-after` countdown and a terminal, Space pauses and resumes
+/// the countdown. That needs single keys rather than lines, so the terminal
+/// is in raw mode meanwhile; Enter and Ctrl-C do what they always do.
+///
 /// `stdin` becomes `None` once the standard input turns out to be closed.
 async fn wait_for_close(
     api: &Api,
     id: &str,
     stdin: &mut Option<Lines<BufReader<Stdin>>>,
     bell: bool,
+    countdown: bool,
 ) -> Result<()> {
     println!(
         "Press {BOLD}Enter{BOLD:#} to close the question and save the answers \
          ({BOLD}Ctrl-C{BOLD:#} or the button in the presentation view work too)."
     );
+    let mut keys = (countdown && stdin.is_some() && std::io::stdin().is_terminal())
+        .then(Keys::start)
+        .flatten();
+    if keys.is_some() {
+        // In raw mode, a newline does not return to the start of the line.
+        anstream::print!("Press {BOLD}Space{BOLD:#} to pause or resume the countdown.\r\n");
+    }
 
+    let ending = watch_answers(api, id, stdin, bell, &mut keys).await;
+    // Back to a normal terminal before anything more is written to it.
+    let raw = keys.is_some();
+    drop(keys);
+    match ending? {
+        Ending::Closed => println!("\n{GREEN}The question has been closed.{GREEN:#}"),
+        // The terminal echoed the Enter of a whole line.
+        Ending::Enter if !raw => {}
+        Ending::Enter | Ending::Interrupt => println!(),
+    }
+    Ok(())
+}
+
+/// How [`watch_answers`] ended.
+enum Ending {
+    /// The question was closed elsewhere: in the presentation view, when
+    /// its time ran out or by another `quiz close`.
+    Closed,
+    Enter,
+    Interrupt,
+}
+
+/// The loop of [`wait_for_close`].
+async fn watch_answers(
+    api: &Api,
+    id: &str,
+    stdin: &mut Option<Lines<BufReader<Stdin>>>,
+    bell: bool,
+    keys: &mut Option<Keys>,
+) -> Result<Ending> {
     // Redrawing one line is for a terminal; a log file wants one line per
     // change instead of escape sequences.
     let terminal = std::io::stdout().is_terminal();
-    let mut last_counts = None;
+    let mut last_line = None;
     let mut all_answered = false;
     let mut events = None;
+    let mut question: Option<QuestionInfo> = None;
+    // Why Space did nothing, until the next state comes.
+    let mut note = "";
 
     loop {
-        tokio::select! {
-            question = next_state(api, id, &mut events) => {
-                let question = question?;
-
-                // Answered out of everybody in the room.
-                let counts = (question.answer_count, question.people);
-                if terminal {
-                    // `\x1b[K` clears the rest of the line, which a
-                    // terminal needs with colors or without.
-                    std::print!("\r  answers: {}/{}\x1b[K", counts.0, counts.1);
-                    let _ = std::io::stdout().flush();
-                } else if last_counts != Some(counts) {
-                    println!("  answers: {}/{}", counts.0, counts.1);
-                }
-                last_counts = Some(counts);
-
-                // Once per time everybody is done, not on every update.
-                let everybody = counts.1 > 0 && counts.0 >= counts.1;
-                if bell && terminal && everybody && !all_answered {
-                    std::print!("\x07");
-                    let _ = std::io::stdout().flush();
-                }
-                all_answered = everybody;
-
-                if !question.open {
-                    println!("\n{GREEN}The question has been closed.{GREEN:#}");
-                    return Ok(());
-                }
+        if let Some(question) = &question {
+            // Answered out of everybody in the room.
+            let counts = (question.answer_count, question.people);
+            let paused = if question.countdown_paused {
+                format!(", {YELLOW}countdown paused{YELLOW:#}")
+            } else {
+                String::new()
+            };
+            let line = format!("  answers: {}/{}{paused}{note}", counts.0, counts.1);
+            if terminal {
+                // `\x1b[K` clears the rest of the line, which a terminal
+                // needs with colors or without.
+                std::print!("\r{line}\x1b[K");
+                let _ = std::io::stdout().flush();
+            } else if last_line.as_ref() != Some(&line) {
+                println!("{line}");
             }
-            line = next_line(stdin) => {
+            last_line = Some(line);
+
+            // Once per time everybody is done, not on every update.
+            let everybody = counts.1 > 0 && counts.0 >= counts.1;
+            if bell && terminal && everybody && !all_answered {
+                std::print!("\x07");
+                let _ = std::io::stdout().flush();
+            }
+            all_answered = everybody;
+
+            if !question.open {
+                return Ok(Ending::Closed);
+            }
+        }
+
+        tokio::select! {
+            state = next_state(api, id, &mut events) => {
+                question = Some(state?);
+                note = "";
+            }
+            key = next_key(keys) => match key {
+                Key::Enter => return Ok(Ending::Enter),
+                Key::Interrupt => return Ok(Ending::Interrupt),
+                Key::Space => {
+                    let before = question.as_ref().map(|q| q.countdown_paused);
+                    let after = api.toggle_countdown(id).await?;
+                    // Not started yet: the presentation view starts it.
+                    note = if before == Some(after.countdown_paused) && !after.countdown_paused {
+                        ", the countdown has not started yet"
+                    } else {
+                        ""
+                    };
+                    question = Some(after);
+                }
+            },
+            line = next_line(stdin), if keys.is_none() => {
                 match line {
-                    Ok(Some(_)) => return Ok(()),
+                    Ok(Some(_)) => return Ok(Ending::Enter),
                     // No terminal on the standard input: wait for Ctrl-C.
                     Ok(None) | Err(_) => *stdin = None,
                 }
             }
-            _ = tokio::signal::ctrl_c() => {
-                println!();
-                return Ok(());
-            }
+            _ = tokio::signal::ctrl_c() => return Ok(Ending::Interrupt),
         }
+    }
+}
+
+/// The next key, or never without [`Keys`].
+async fn next_key(keys: &mut Option<Keys>) -> Key {
+    match keys {
+        Some(keys) => keys.next().await,
+        None => std::future::pending().await,
     }
 }
 

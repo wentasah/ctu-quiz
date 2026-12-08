@@ -20,7 +20,7 @@ use crate::{
     auth::{ApiUser, Identity, Teacher},
     error::ApiFailure,
     live,
-    state::{AppState, MAX_QUESTION_SIZE, Question, Store},
+    state::{AppState, MAX_QUESTION_SIZE, Question, Store, Toggled},
 };
 
 /// `GET /api/v1/oidc` - lets the CLI discover how to log the teacher in, so
@@ -267,6 +267,41 @@ pub async fn reveal_question(
         tracing::info!(question = %id, teacher = %teacher.login, "answers revealed");
     }
     store.notify_room_of(&id);
+
+    Ok(Json(store.question_info(owned(&store, &id, &teacher)?)))
+}
+
+/// `POST /api/v1/questions/{id}/toggle-countdown` - pauses the running
+/// `--close-after` countdown, or resumes the paused one, as Space does in
+/// `quiz ask`. Without a countdown to toggle, nothing changes;
+/// `countdown_paused` in the answer tells what the countdown is like now.
+pub async fn toggle_countdown(
+    State(state): State<AppState>,
+    Teacher(teacher): Teacher,
+    Path(id): Path<String>,
+) -> Result<Json<QuestionInfo>, ApiFailure> {
+    let mut store = state.store.write().await;
+
+    owned(&store, &id, &teacher)?;
+    let question = store
+        .get_mut(&id)
+        .ok_or_else(|| ApiFailure::not_found("no such question"))?;
+
+    let toggled = question.toggle_countdown(Utc::now());
+    match toggled {
+        Toggled::Paused(left_ms) => {
+            tracing::info!(question = %id, teacher = %teacher.login, left_ms, "countdown paused");
+        }
+        Toggled::Resumed(at) => {
+            tracing::info!(question = %id, teacher = %teacher.login, closes_at = %at, "countdown resumed");
+            state.close_at(id.clone(), at);
+        }
+        Toggled::Nothing => {}
+    }
+    // The projector shows whether the countdown runs.
+    if toggled != Toggled::Nothing {
+        store.notify_room_of(&id);
+    }
 
     Ok(Json(store.question_info(owned(&store, &id, &teacher)?)))
 }

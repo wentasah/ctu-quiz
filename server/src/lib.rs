@@ -109,6 +109,10 @@ pub fn router(state: AppState) -> Router {
         .route("/questions/{id}/events", get(api::question_events))
         .route("/questions/{id}/close", post(api::close_question))
         .route("/questions/{id}/reveal", post(api::reveal_question))
+        .route(
+            "/questions/{id}/toggle-countdown",
+            post(api::toggle_countdown),
+        )
         .route("/questions/{id}/results", get(api::results));
 
     Router::new()

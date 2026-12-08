@@ -17,7 +17,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use quiz_common::api::StudentView;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
@@ -66,6 +66,9 @@ struct SavedQuestion {
     close_after: Option<u64>,
     #[serde(default)]
     closes_at: Option<DateTime<Utc>>,
+    /// Missing in the files of older servers, which could not pause it.
+    #[serde(default)]
+    paused_left_ms: Option<i64>,
     closed_at: Option<DateTime<Utc>>,
     revealed: bool,
     responses: BTreeMap<String, Response>,
@@ -106,6 +109,7 @@ impl Saved {
                 created_at: question.created_at,
                 close_after: question.close_after,
                 closes_at: question.closes_at,
+                paused_left_ms: question.paused_left_ms,
                 closed_at: question.closed_at,
                 revealed: question.revealed,
                 responses: question.responses.clone(),
@@ -124,6 +128,9 @@ impl Saved {
     /// Puts the saved rooms and questions into `store`. Questions whose room
     /// is not there are dropped.
     fn restore(self, cfg: &Config, store: &mut Store) -> Result<()> {
+        // The countdowns stood still while the server was down, so that a
+        // restart takes no time from the students.
+        let downtime = (Utc::now() - self.saved_at).max(TimeDelta::zero());
         for room in self.rooms {
             store.insert_room(Room {
                 url: cfg.url(&format!("r/{}", room.token))?.to_string(),
@@ -185,7 +192,12 @@ impl Saved {
                 teacher: question.teacher,
                 created_at: question.created_at,
                 close_after: question.close_after,
-                closes_at: question.closes_at,
+                closes_at: question
+                    .closes_at
+                    .filter(|_| question.closed_at.is_none())
+                    .and_then(|at| at.checked_add_signed(downtime))
+                    .or(question.closes_at),
+                paused_left_ms: question.paused_left_ms,
                 closed_at: question.closed_at,
                 revealed: question.revealed,
                 responses,
@@ -244,8 +256,8 @@ impl AppState {
             dropped,
             "state of the previous run restored"
         );
-        // The countdowns that were running go on; those that ran out while
-        // the server was down close the question right away.
+        // The countdowns that were running go on with the time they had
+        // left when the server stopped; paused ones stay paused.
         let countdowns: Vec<_> = restored
             .questions()
             .filter(|question| question.is_open())
@@ -305,7 +317,6 @@ fn write_atomically(path: &Path, contents: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeDelta;
     use clap::Parser;
 
     use super::*;
@@ -349,6 +360,7 @@ mod tests {
             created_at: at,
             close_after: None,
             closes_at: None,
+            paused_left_ms: None,
             closed_at: None,
             revealed: false,
             responses: BTreeMap::from([(
@@ -436,6 +448,42 @@ mod tests {
         for id in ["earlier", "room-q"] {
             assert_eq!(store.get(id).unwrap().responses["student"].label, "B");
         }
+    }
+
+    #[test]
+    fn countdowns_keep_the_time_they_had_left() {
+        let now = Utc::now();
+        let saved_at = now - TimeDelta::try_minutes(5).unwrap();
+        let mut running = question("room", saved_at);
+        running.close_after = Some(60);
+        running.closes_at = Some(saved_at + TimeDelta::try_seconds(30).unwrap());
+        let mut paused = question("other", saved_at);
+        paused.id = "paused".to_owned();
+        paused.close_after = Some(60);
+        paused.paused_left_ms = Some(20_000);
+        let saved = Saved {
+            version: VERSION,
+            saved_at,
+            rooms: vec![
+                room("room", "a", "111111", saved_at),
+                room("other", "b", "222222", saved_at),
+            ],
+            questions: vec![running, paused],
+        };
+        let mut store = Store::default();
+        saved.restore(&config(), &mut store).unwrap();
+
+        let left = store.get("room-q").unwrap().closes_at.unwrap() - Utc::now();
+        assert!(
+            (TimeDelta::try_seconds(29).unwrap()..=TimeDelta::try_seconds(30).unwrap())
+                .contains(&left),
+            "{left}"
+        );
+        let paused = store.get("paused").unwrap();
+        assert_eq!(
+            (paused.closes_at, paused.paused_left_ms),
+            (None, Some(20_000))
+        );
     }
 
     #[test]

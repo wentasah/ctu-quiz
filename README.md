@@ -182,6 +182,10 @@ with `--no-browser`, when the CLI cannot tell whether the view will be
 opened at all, it counts from when the question is asked. The button
 empties from right to left like a progress bar, so the class sees how much
 time is left.
+<kbd>Space</kbd> in `quiz ask` pauses the countdown, for instance to
+explain something, and resumes it with the time that was left; the bar on
+the projector stands still and fades meanwhile. A server restart keeps the
+countdown as it was.
 
 When every student in the room has answered, `quiz ask` rings the terminal
 bell, so the teacher notices without watching the count; `--no-bell` (or

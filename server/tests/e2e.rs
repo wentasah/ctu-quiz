@@ -792,6 +792,44 @@ async fn close_after_counts_down_from_when_the_projector_shows_the_question() {
     // `quiz ask --no-browser` starts the countdown right away.
     let question = ask(1, true).await;
     closes_within(&question, Duration::from_secs(5)).await;
+
+    // Space in `quiz ask` pauses the countdown; the question stays open
+    // past its time, and the projector shows it standing still. Another
+    // Space lets the rest of the time run out.
+    let question = ask(1, false).await;
+    let projector = browser_as(&base, &idp, &teacher).await;
+    let show = async || {
+        projector
+            .get(&question.display_url)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+    };
+    let toggle = async || {
+        api.post(format!(
+            "{base}/api/v1/questions/{}/toggle-countdown",
+            question.id
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap()
+        .json::<QuestionInfo>()
+        .await
+        .unwrap()
+    };
+    assert!(show().await.contains("data-paused=\"false\""));
+    assert!(toggle().await.countdown_paused);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(is_open(&question).await, "it closed while paused");
+    let page = show().await;
+    assert!(page.contains("class=\"countdown paused\""), "{page}");
+
+    assert!(!toggle().await.countdown_paused);
+    closes_within(&question, Duration::from_secs(5)).await;
 }
 
 #[tokio::test]

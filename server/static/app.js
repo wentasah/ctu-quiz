@@ -16,6 +16,8 @@
 
   var wasOpen = live.dataset.open === "true";
   var wasRevealed = live.dataset.revealed === "true";
+  // Only the presentation view shows the countdown.
+  var wasPaused = live.dataset.paused === undefined ? undefined : live.dataset.paused === "true";
   // Empty on the presentation view, and while a room waits for a question.
   var shownQuestion = live.dataset.question || "";
   var source = new EventSource(live.dataset.events);
@@ -40,14 +42,15 @@
       node.textContent = state.answer_count;
     });
 
-    // The open/closed state, the revealed answers and the question itself
-    // decide the whole layout, so let the server re-render it. The guard
+    // The open/closed state, the revealed answers, the question itself and,
+    // on the projector, a paused countdown decide the whole layout, so let the server re-render it. The guard
     // keeps a page from reloading forever once it shows what the server
     // sent.
     if (
       wasOpen !== state.open ||
       wasRevealed !== Boolean(state.revealed) ||
-      shownQuestion !== (state.question || "")
+      shownQuestion !== (state.question || "") ||
+      (wasPaused !== undefined && wasPaused !== Boolean(state.countdown_paused))
     ) {
       window.location.reload();
     }
@@ -69,7 +72,7 @@
 // itself, on its button in the presentation view. The server says how much
 // time was left when it rendered the page, so the browser's clock does not
 // matter; once the server closes the question, the event stream reloads the
-// page.
+// page. While `quiz ask` has it paused, it stands still.
 (function () {
   "use strict";
 
@@ -82,6 +85,11 @@
   var total = Number(button.dataset.totalMs);
   var start = performance.now();
 
+  // A paused countdown stands still where the server says it is.
+  if (button.dataset.paused === "true") {
+    button.style.setProperty("--left", remaining / total);
+  }
+
   function tick(now) {
     var left = Math.max(0, remaining - (now - start)) / total;
     button.style.setProperty("--left", left);
@@ -90,7 +98,9 @@
     }
   }
 
-  window.requestAnimationFrame(tick);
+  if (button.dataset.paused !== "true") {
+    window.requestAnimationFrame(tick);
+  }
 })();
 
 // Shrinks the question and the QR code box of the presentation view when they

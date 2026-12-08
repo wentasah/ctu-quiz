@@ -315,6 +315,12 @@ body.display button.countdown {
     var(--bar) calc(var(--left, 1) * 100%),
     var(--card) calc(var(--left, 1) * 100%));
 }
+/* Paused with Space: the fill stands still and fades. */
+body.display button.countdown.paused {
+  background: linear-gradient(to right,
+    color-mix(in srgb, var(--bar) 45%, var(--card)) calc(var(--left, 1) * 100%),
+    var(--card) calc(var(--left, 1) * 100%));
+}
 
 @media (max-width: 60rem) {
   body.display #live { grid-template-columns: 1fr; }

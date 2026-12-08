@@ -155,6 +155,10 @@ pub struct QuestionInfo {
     /// servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub close_after: Option<u64>,
+    /// Whether the teacher has paused the `close_after` countdown; it
+    /// stands still until it is resumed.
+    #[serde(default)]
+    pub countdown_paused: bool,
 }
 
 /// Live state pushed to browsers over server-sent events.
@@ -177,6 +181,10 @@ pub struct LiveState {
     /// Answer labels, to keep the browser from having to know them up front.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub labels: Option<Vec<String>>,
+    /// Whether the `--close-after` countdown is paused. A change means the
+    /// presentation view has to be re-rendered.
+    #[serde(default)]
+    pub countdown_paused: bool,
 }
 
 impl LiveState {
@@ -189,6 +197,7 @@ impl LiveState {
             answer_count: 0,
             counts: None,
             labels: None,
+            countdown_paused: false,
         }
     }
 }

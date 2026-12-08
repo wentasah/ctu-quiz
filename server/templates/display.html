@@ -5,7 +5,8 @@
 <div id="live" data-events="{{ prefix }}/d/events" data-open="{{ open }}"
      data-offline="{{ lang.t("offline") }}"
      data-revealed="{{ revealed }}"
-     data-question="{{ question }}">
+     data-question="{{ question }}"
+     data-paused="{{ countdown_paused() }}">
   <div class="question">
     <div class="prompt">{{ prompt_html|safe }}</div>
     {% if open %}
@@ -30,8 +31,9 @@
     <form method="post" action="{{ prefix }}/d/close" class="action-form">
       <input type="hidden" name="question" value="{{ question }}">
       {% if let Some(countdown) = countdown %}
-      <button type="submit" class="countdown" data-remaining-ms="{{ countdown.remaining_ms }}"
+      <button type="submit" class="countdown{% if countdown.paused %} paused{% endif %}" data-remaining-ms="{{ countdown.remaining_ms }}"
               data-total-ms="{{ countdown.total_ms }}"
+              data-paused="{{ countdown.paused }}"
               style="--left: {{ countdown.left() }}">{{ lang.t("close-question") }}</button>
       {% else %}
       <button type="submit">{{ lang.t("close-question") }}</button>

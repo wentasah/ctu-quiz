@@ -439,6 +439,7 @@ mod tests {
                 manual,
                 answer_points: Vec::new(),
                 close_after: None,
+                countdown_paused: false,
             },
             rows: rows
                 .iter()

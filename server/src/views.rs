@@ -231,24 +231,39 @@ pub struct DisplayPage {
     pub countdown: Option<Countdown>,
 }
 
+impl DisplayPage {
+    /// Whether the countdown stands still, so that the page reloads once it
+    /// goes on.
+    pub fn countdown_paused(&self) -> bool {
+        self.countdown.is_some_and(|countdown| countdown.paused)
+    }
+}
+
 /// How long until a question closes by itself, relative to when the page was
 /// rendered, so that a browser with its clock off still counts down right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Countdown {
     pub remaining_ms: i64,
     pub total_ms: i64,
+    /// Whether the teacher has paused it.
+    pub paused: bool,
 }
 
 impl Countdown {
     /// The countdown of `question` at `now`, if it has started.
     pub fn of(question: &Question, now: DateTime<Utc>) -> Option<Self> {
-        let closes_at = question.closes_at?;
         let total_ms = i64::try_from(question.close_after?)
             .ok()?
             .saturating_mul(1000);
+        let (remaining_ms, paused) = match (question.paused_left_ms, question.closes_at) {
+            (Some(left_ms), _) => (left_ms, true),
+            (None, Some(closes_at)) => ((closes_at - now).num_milliseconds(), false),
+            (None, None) => return None,
+        };
         Some(Self {
-            remaining_ms: (closes_at - now).num_milliseconds().clamp(0, total_ms),
+            remaining_ms: remaining_ms.clamp(0, total_ms),
             total_ms: total_ms.max(1),
+            paused,
         })
     }
 
