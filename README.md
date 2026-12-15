@@ -224,6 +224,7 @@ of a subcommand in a table of its name:
 
 ```toml
 server = "https://quiz.iid.ciirc.cvut.cz"
+# brute = true  # Write room points also as a zip that BRUTE (https://brute.fel.cvut.cz) can import
 
 [ask]
 shuffle = true
